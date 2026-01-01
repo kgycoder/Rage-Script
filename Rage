@@ -1,0 +1,154 @@
+--// Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+
+--// Player
+local LocalPlayer = Players.LocalPlayer
+
+--// State
+local ENABLED = false
+local CurrentTarget = nil
+
+--// GUI -------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "MinimalTargetGUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 100 -- 항상 맨 위에 표시
+gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.fromScale(0.18, 0.08)
+frame.Position = UDim2.fromScale(0.01, 0.01) -- 왼쪽 위로 이동
+frame.BackgroundColor3 = Color3.fromRGB(20,20,20)
+frame.BackgroundTransparency = 0.2
+frame.BorderSizePixel = 0
+
+local corner = Instance.new("UICorner", frame)
+corner.CornerRadius = UDim.new(0,8)
+
+local statusLabel = Instance.new("TextLabel", frame)
+statusLabel.Size = UDim2.fromScale(1, 0.4)
+statusLabel.BackgroundTransparency = 1
+statusLabel.TextScaled = true
+statusLabel.Font = Enum.Font.GothamBold
+statusLabel.TextColor3 = Color3.new(1,1,1)
+statusLabel.Text = "STATUS : OFF"
+
+local hpText = Instance.new("TextLabel", frame)
+hpText.Position = UDim2.fromScale(0, 0.4)
+hpText.Size = UDim2.fromScale(1, 0.3)
+hpText.BackgroundTransparency = 1
+hpText.TextScaled = true
+hpText.Font = Enum.Font.Gotham
+hpText.TextColor3 = Color3.new(1,1,1)
+hpText.Text = "HP : --"
+
+local hpBarBack = Instance.new("Frame", frame)
+hpBarBack.Position = UDim2.fromScale(0.05, 0.75)
+hpBarBack.Size = UDim2.fromScale(0.9, 0.15)
+hpBarBack.BackgroundColor3 = Color3.fromRGB(50,50,50)
+hpBarBack.BorderSizePixel = 0
+
+local hpBar = Instance.new("Frame", hpBarBack)
+hpBar.Size = UDim2.fromScale(1,1)
+hpBar.BackgroundColor3 = Color3.fromRGB(0,255,100)
+hpBar.BorderSizePixel = 0
+
+--// FUNCTIONS --------------------------------------------
+
+local function getClosestPlayer()
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myRoot then return nil end
+
+	local closest, dist = nil, math.huge
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local root = plr.Character:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and root then
+				local d = (root.Position - myRoot.Position).Magnitude
+				if d < dist then
+					dist = d
+					closest = plr
+				end
+			end
+		end
+	end
+
+	return closest
+end
+
+local function removeBarriers()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("Folder") and obj.Name == "Barriers" then
+			obj:Destroy()
+		end
+	end
+end
+
+--// INPUT ------------------------------------------------
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.Five then
+		ENABLED = not ENABLED
+		statusLabel.Text = ENABLED and "STATUS : ON" or "STATUS : OFF"
+	end
+end)
+
+--// SLOW LOOP --------------------------------------------
+task.spawn(function()
+	while true do
+		CurrentTarget = getClosestPlayer()
+		removeBarriers()
+		task.wait(1)
+	end
+end)
+
+--// MAIN LOOP --------------------------------------------
+RunService.RenderStepped:Connect(function()
+	local myChar = LocalPlayer.Character
+	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+	if not CurrentTarget or not CurrentTarget.Character then
+		hpText.Text = "HP : --"
+		hpBar.Size = UDim2.fromScale(0,1)
+		if not ENABLED then
+			Camera.CameraType = Enum.CameraType.Custom -- OFF 상태에서 카메라 복구
+		end
+		return
+	end
+
+	local tHum = CurrentTarget.Character:FindFirstChildOfClass("Humanoid")
+	local tHead = CurrentTarget.Character:FindFirstChild("Head")
+	local tRoot = CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
+
+	if not (tHum and tHead and tRoot) then return end
+
+	-- HP GUI 업데이트
+	local hpRatio = math.clamp(tHum.Health / tHum.MaxHealth, 0, 1)
+	hpText.Text = string.format("HP : %d / %d", tHum.Health, tHum.MaxHealth)
+	hpBar.Size = UDim2.fromScale(hpRatio,1)
+
+	-- 카메라 고정 (ENABLED일 때만)
+	if ENABLED then
+		Camera.CameraType = Enum.CameraType.Scriptable
+		Camera.CFrame = CFrame.new(Camera.CFrame.Position, tHead.Position)
+	else
+		Camera.CameraType = Enum.CameraType.Custom
+	end
+
+	-- 플레이어 이동 교란 (ENABLED일 때만)
+	if ENABLED and myRoot then
+		local offset = Vector3.new(
+			math.random(-4,4),
+			6 + math.random(0,2),
+			math.random(-4,4)
+		)
+		myRoot.CFrame = CFrame.new(tRoot.Position + offset)
+	end
+end)
